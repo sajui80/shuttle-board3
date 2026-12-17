@@ -305,6 +305,17 @@ select.selx{width:100%;appearance:none;-webkit-appearance:none;background:var(--
 .ob-car{display:flex;justify-content:center;margin:36px 0 24px}
 .ob .lead{color:var(--mu);font-size:16px;margin:0}
 .obfix{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + var(--sab));width:calc(100% - 40px);max-width:440px;margin:0}
+
+/* 디자인 B안 — 호차별 컬러 (v3.0.2) */
+[data-s="0"]{--c:#276EF1}[data-s="1"]{--c:#05944F}[data-s="2"]{--c:#E8590C}[data-s="3"]{--c:#7048E8}[data-s="4"]{--c:#0B9AA6}[data-s="5"]{--c:#C2255C}[data-s="6"]{--c:#5C940D}
+.vr[data-s] .vt{background:color-mix(in srgb,var(--c) 13%,#fff)}
+.vr[data-s] .vn b{color:var(--c)}
+.vr.mine[data-s]{background:color-mix(in srgb,var(--c) 8%,#fff);box-shadow:inset 3px 0 0 var(--c)}
+.it.ok[data-s]{background:var(--c)}
+.cr[data-s] .cr-h b{color:var(--c)}
+.cr[data-s] .crew span{background:color-mix(in srgb,var(--c) 12%,#fff)}
+.cr[data-s] .crew span.me{background:var(--c);color:#fff}
+.wk[data-s] b,.sr[data-s] b{color:var(--c)}
 </style>
 </head>
 <body>
@@ -384,7 +395,7 @@ select.selx{width:100%;appearance:none;-webkit-appearance:none;background:var(--
    - 모든 날짜·시각은 인도 시간(IST, UTC+5:30) 기준
    - 알림 기능 없음 (16:30 · 17:00 은 홈 화면 공지 + 메신저 복사)
    ============================================================ */
-var VERSION = 'v3.0.1';
+var VERSION = 'v3.0.2';
 var CUTOFF = '17:00';
 var REMIND = '16:30';
 var IST_OFFSET = 330;                  // 분
@@ -639,16 +650,14 @@ function start(){
 }
 
 function subscribe(){
+  /* 설정 — 화면 갱신(읽기)만 한다. 저장된 설정을 기본값으로 덮어쓰는 일이 없도록
+     (v3.0.2 수정) 인터넷이 약해 휴대폰 임시 저장본에서 "설정 없음"으로 읽혀도 쓰지 않고,
+     서버에서 정말 없다고 확인된 처음 한 번만 트랜잭션으로 만든다. */
   db.collection('config').doc('app').onSnapshot(function(snap){
-    if(snap.exists){ config = snap.data(); }
-    else {
-      config = {
-        vehicles: DEFAULT_VEHICLES, times: DEFAULT_TIMES,
-        rot: { week: mondayOf(today), firstId: DEFAULT_VEHICLES[0].id },
-        holidays: [], tempHolidayDate: null, adminPin: '0000', totalStaffOverride: null
-      };
-      db.collection('config').doc('app').set(config).catch(function(){});
-    }
+    if(snap.exists){ config = snap.data(); ready.cfg = true; softRender(); return; }
+    if(snap.metadata && snap.metadata.fromCache) return;      // 서버 응답 전 — 기다린다
+    config = defaultConfig();
+    ensureConfig();
     ready.cfg = true; softRender();
   }, err);
 
@@ -672,6 +681,21 @@ function subscribe(){
 
   watchBoard();
   setInterval(tick, 20000);
+}
+
+function defaultConfig(){
+  return {
+    vehicles: DEFAULT_VEHICLES, times: DEFAULT_TIMES,
+    rot: { week: mondayOf(today), firstId: DEFAULT_VEHICLES[0].id },
+    holidays: [], tempHolidayDate: null, adminPin: '0000', totalStaffOverride: null
+  };
+}
+/* 설정 문서가 서버에 정말 없을 때만 만든다 (있으면 절대 건드리지 않음) */
+function ensureConfig(){
+  var ref = db.collection('config').doc('app');
+  db.runTransaction(function(tx){
+    return tx.get(ref).then(function(s){ if(!s.exists) tx.set(ref, defaultConfig()); });
+  }).catch(function(){});
 }
 
 var boardUnsub = null;
@@ -952,7 +976,7 @@ function statusCard(){
     var v = vehicleFor(mine.slot);
     var order = ridersOf(mine.slot).map(function(r){ return r.uid; }).indexOf(uid) + 1;
     return '<div class="cd">'
-      + '<div class="rw"><div class="it ok">' + ic('check') + '</div>'
+      + '<div class="rw"><div class="it ok" data-s="' + mine.slot + '">' + ic('check') + '</div>'
       + '<div class="rt"><b>' + (mine.slot + 1) + '호차 · ' + esc(slotTime(mine.slot)) + ' 출발</b>'
       + '<span>' + (v.driver ? '기사 ' + esc(v.driver) : '기사 미정') + (v.plate ? ' · ' + esc(v.plate) : '') + ' · 탑승 ' + order + '번째</span></div></div>'
       + '<button class="rw" id="goLeave2" type="button"><div class="it">' + ic('cal') + '</div>'
@@ -980,7 +1004,7 @@ function noticeCard(){
   for(var s = 0; s < slotCount(); s++){
     var v = vehicleFor(s), rr = ridersOf(s);
     tot += rr.length;
-    rows += '<div class="sr"><div class="sr1"><b>' + (s + 1) + '호차</b><em>' + esc(slotTime(s)) + '</em>'
+    rows += '<div class="sr" data-s="' + s + '"><div class="sr1"><b>' + (s + 1) + '호차</b><em>' + esc(slotTime(s)) + '</em>'
       + '<u>' + (v.driver ? esc(v.driver) : '기사 미정') + '</u><span>' + rr.length + '명</span></div>'
       + '<div class="sr2">' + (rr.length ? rr.map(function(r){ return esc(r.name); }).join(', ') : '<span class="mu">탑승자 없음</span>') + '</div></div>';
   }
@@ -1009,7 +1033,7 @@ function vrow(s, mine){
   var right = '';
   if(meIn) right = '<button class="bo sm" type="button" data-cancel="1">취소</button>';
   else if(st !== 'full') right = '<button class="bk sm" type="button" data-book="' + s + '">' + (mine ? '변경' : '탑승') + '</button>';
-  return '<div class="vr' + (meIn ? ' mine' : '') + '" id="slot' + s + '">'
+  return '<div class="vr' + (meIn ? ' mine' : '') + '" id="slot' + s + '" data-s="' + s + '">'
     + '<div class="vt">' + bdg + car(v.type, 76, st === 'full') + '</div>'
     + '<div class="vm"><div class="vn"><b>' + (s + 1) + '호차</b><em>' + esc(slotTime(s)) + '</em></div>'
     + '<div class="vd">' + driverTxt(v) + ' ' + plate(v.plate) + '</div>'
@@ -1084,7 +1108,7 @@ function viewStatus(){
   var crews = '';
   for(var t = 0; t < slotCount(); t++){
     var v = vehicleFor(t), r = ridersOf(t);
-    crews += '<div class="cr"><div class="cr-h">' + car(v.type, 54) + '<b>' + (t + 1) + '호차</b><em>' + esc(slotTime(t)) + '</em>'
+    crews += '<div class="cr" data-s="' + t + '"><div class="cr-h">' + car(v.type, 54) + '<b>' + (t + 1) + '호차</b><em>' + esc(slotTime(t)) + '</em>'
       + '<span>' + (v.driver ? esc(v.driver) : '기사 미정') + ' · ' + r.length + '/' + capOf(v) + '</span></div>'
       + (r.length ? '<div class="crew">' + r.map(function(x){ return '<span class="' + (x.uid === uid ? 'me' : '') + '">' + esc(x.name) + '</span>'; }).join('') + '</div>'
                   : '<p class="empty">탑승자 없음</p>') + '</div>';
@@ -1160,7 +1184,7 @@ function viewMe(){
   var d = weekView ? addDays(today, 7) : today, rows = '';
   for(var s = 0; s < slotCount(); s++){
     var v = vehicleFor(s, d);
-    rows += '<div class="wk"><b>' + (s + 1) + '호차</b><em>' + esc(slotTime(s)) + '</em><span>'
+    rows += '<div class="wk" data-s="' + s + '"><b>' + (s + 1) + '호차</b><em>' + esc(slotTime(s)) + '</em><span>'
       + (v.driver ? esc(v.driver) : '기사 미정') + '</span>' + plate(v.plate) + '</div>';
   }
   var mon = mondayOf(d);
@@ -1201,7 +1225,7 @@ function viewAdmin(){
   var preview = '';
   for(var s = 0; s < act.length; s++){
     var pv = vehicleFor(s);
-    preview += '<div class="wk"><b>' + (s + 1) + '호차</b><em>' + esc(slotTime(s)) + '</em><span>' + letterOf(pv) + ' · ' + (pv.driver ? esc(pv.driver) : '기사 미정') + '</span>' + plate(pv.plate) + '</div>';
+    preview += '<div class="wk" data-s="' + s + '"><b>' + (s + 1) + '호차</b><em>' + esc(slotTime(s)) + '</em><span>' + letterOf(pv) + ' · ' + (pv.driver ? esc(pv.driver) : '기사 미정') + '</span>' + plate(pv.plate) + '</div>';
   }
 
   return '<div class="pg nobar">'
