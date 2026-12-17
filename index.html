@@ -177,7 +177,7 @@ a{color:inherit}
 .rz{width:56px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .rc{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:4px 10px 4px 8px;font-size:13px;font-weight:800}
 .rc .i{width:15px;height:15px}
-.r-own{background:#EFEFEF;color:#222}.r-trip{background:#E8F0FE;color:#1A56DB}.r-vac{background:#E7F5F2;color:#0F766E}.r-etc{background:#F4EEFF;color:#6B21A8}
+.r-own{background:#E6F0FF;color:#1D4ED8}.r-trip{background:#FEF3D7;color:#B45309}.r-vac{background:#E3F6EF;color:#047857}.r-etc{background:#F1ECFF;color:#6D28D9}
 
 /* 활동 */
 .today{display:flex;align-items:center;gap:10px;padding:16px}
@@ -339,6 +339,42 @@ html,body{background:#F2F4F3}
 .callb[data-s]{background:var(--c)}
 .callb svg{width:20px;height:20px;fill:#fff}
 .callb:active{opacity:.85}
+.rt .drv{font-size:15px;color:var(--ink2);margin-top:3px}
+.rt .drv b{display:inline;font-size:18px;font-weight:800;color:#000;letter-spacing:-.01em}
+
+/* v3.0.4 — 밝은 버튼 · 밝은 번호판 (안 1) */
+.bk{background:#E8EEF8;color:#13306E}
+.bk.danger{background:#FDECEA;color:#C21807}
+.nt .bk.wide{background:#fff;color:#B3150A;box-shadow:inset 0 0 0 1.5px #F2C4BE}
+.nt.dk .bk.wide{background:#E8EEF8;color:#13306E;box-shadow:none}
+.srch .later{background:#F1F3F5}
+.vr[data-s] .bk.sm{background:color-mix(in srgb,var(--c) 15%,#fff);color:var(--c)}
+.pl,.wk .pl{background:#F1F3F5;color:#111;box-shadow:inset 0 0 0 1px #CDD2D8}
+.pl i{background:#111;opacity:.35}
+
+/* v3.0.5 — 미이용 등록 사유별 컬러 (자차 파랑 · 출장 호박 · 휴가 초록 · 기타 보라) */
+[data-r="own"],[data-reason="own"]{--rc:#2563EB;--rt:#E6F0FF;--rd:#1D4ED8}
+[data-r="trip"],[data-reason="trip"]{--rc:#D97706;--rt:#FEF3D7;--rd:#B45309}
+[data-r="vac"],[data-reason="vac"]{--rc:#059669;--rt:#E3F6EF;--rd:#047857}
+[data-r="etc"],[data-reason="etc"]{--rc:#7C3AED;--rt:#F1ECFF;--rd:#6D28D9}
+.pg.lv{position:relative;isolation:isolate}
+.lv-band{position:absolute;left:0;right:0;top:0;height:calc(240px + var(--sat));background:linear-gradient(180deg,var(--rt) 0%,color-mix(in srgb,var(--rt) 45%,#F2F4F3) 60%,#F2F4F3 100%);z-index:-1;transition:background .3s}
+.lv .gl{color:var(--rd)}
+.lv .rsn button .i{color:var(--rc)}
+.lv .gc .rsn button{background:var(--rt)}
+.lv .gc .rsn button b{color:var(--rd)}
+.lv .gc .rsn button.on{background:var(--rc);box-shadow:0 4px 12px color-mix(in srgb,var(--rc) 35%,transparent)}
+.lv .gc .rsn button.on .i,.lv .gc .rsn button.on b{color:#fff}
+.lv .gc .qk button{background:#F4F5F5}
+.lv .gc .qk button.on{background:var(--rt);color:var(--rd);box-shadow:inset 0 0 0 2px var(--rc)}
+.lv .gc .dc{background:var(--rt)}
+.lv .gc .dc b{color:var(--rd)}
+.lv .dr>i{color:var(--rc)}
+.lv .gsum b{color:var(--rd)}
+.lv #saveLeave{background:var(--rc);color:#fff}
+.lv .mylv .rc{font-weight:800}
+.lv .mylv .bo{background:#fff}
+.pg > .bo.wide{background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.06)}
 </style>
 </head>
 <body>
@@ -418,7 +454,7 @@ html,body{background:#F2F4F3}
    - 모든 날짜·시각은 인도 시간(IST, UTC+5:30) 기준
    - 알림 기능 없음 (16:30 · 17:00 은 홈 화면 공지 + 메신저 복사)
    ============================================================ */
-var VERSION = 'v3.0.3';
+var VERSION = 'v3.0.5';
 var CUTOFF = '17:00';
 var REMIND = '16:30';
 var IST_OFFSET = 330;                  // 분
@@ -998,11 +1034,10 @@ function statusCard(){
   }
   if(mine && mine.slot < slotCount()){
     var v = vehicleFor(mine.slot);
-    var order = ridersOf(mine.slot).map(function(r){ return r.uid; }).indexOf(uid) + 1;
     return '<div class="cd">'
       + '<div class="rw"><div class="it ok" data-s="' + mine.slot + '">' + ic('check') + '</div>'
       + '<div class="rt"><b>' + (mine.slot + 1) + '호차 · ' + esc(slotTime(mine.slot)) + ' 출발</b>'
-      + '<span>' + (v.driver ? '기사 ' + esc(v.driver) : '기사 미정') + (v.plate ? ' · ' + esc(v.plate) : '') + ' · 탑승 ' + order + '번째</span></div>'
+      + '<span class="drv">' + (v.driver ? '기사 <b>' + esc(v.driver) + '</b>' : '기사 미정') + '</span></div>'
       + (v.driver && v.phone ? '<a class="callb" data-s="' + mine.slot + '" href="tel:' + esc(v.phone) + '" aria-label="' + esc(v.driver) + ' 기사에게 전화">' + PHONE + '<span>전화</span></a>' : '')
       + '</div>'
       + '<button class="rw" id="goLeave2" type="button"><div class="it">' + ic('cal') + '</div>'
@@ -1095,7 +1130,8 @@ function viewLeave(){
   var days = diffDays(draft.start, draft.end) + 1;
   var mineLv = leaves.filter(function(l){ return l.uid === uid && l.end >= today && l.id !== draft.editId; })
                      .sort(function(a, b){ return a.start.localeCompare(b.start); });
-  return '<div class="pg nobar">'
+  return '<div class="pg nobar lv" data-r="' + reasonKey(draft.reason) + '">'
+    + '<div class="lv-band" aria-hidden="true"></div>'
     + '<button class="back" id="back" type="button" aria-label="뒤로">' + ic('back') + '</button>'
     + '<h1 class="ttl">' + (draft.editId ? '미이용 변경' : '미이용 등록') + '</h1>'
     + '<div class="gc"><p class="gl">사유</p><div class="rsn">'
