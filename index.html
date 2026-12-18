@@ -454,7 +454,10 @@ html,body{background:#F2F4F3}
    - 모든 날짜·시각은 인도 시간(IST, UTC+5:30) 기준
    - 알림 기능 없음 (16:30 · 17:00 은 홈 화면 공지 + 메신저 복사)
    ============================================================ */
-var VERSION = 'v3.0.5';
+var VERSION = 'v3.0.6';
+/* 설정 문서 형식 번호 — Firestore 보안 규칙이 이 값(2)이 없는 설정 저장을 거부한다.
+   옛 버전 앱이 설정을 통째로 기본값으로 덮어쓰는 것을 서버에서 막기 위한 표식 (v3.0.6) */
+var SCHEMA = 2;
 var CUTOFF = '17:00';
 var REMIND = '16:30';
 var IST_OFFSET = 330;                  // 분
@@ -747,7 +750,7 @@ function defaultConfig(){
   return {
     vehicles: DEFAULT_VEHICLES, times: DEFAULT_TIMES,
     rot: { week: mondayOf(today), firstId: DEFAULT_VEHICLES[0].id },
-    holidays: [], tempHolidayDate: null, adminPin: '0000', totalStaffOverride: null
+    holidays: [], tempHolidayDate: null, adminPin: '0000', totalStaffOverride: null, schema: SCHEMA
   };
 }
 /* 설정 문서가 서버에 정말 없을 때만 만든다 (있으면 절대 건드리지 않음) */
@@ -824,7 +827,36 @@ function addLeave(reason, s, e){
   return db.collection('leaves').add({ uid:uid, name:me.name, reason:reason, start:s, end:e, createdAt:Date.now() });
 }
 function delLeave(id){ return db.collection('leaves').doc(id).delete(); }
-function saveConfig(patch){ return db.collection('config').doc('app').set(patch, { merge:true }); }
+/* 설정 저장 — 바뀐 항목만 합쳐 쓴다(merge). 형식 표식 · 변경자 · 시각을 함께 남기고,
+   저장이 끝나면 전체 설정을 config/backup 에 한 벌 복사해 둔다 (복원용) */
+function saveConfig(patch){
+  var p = Object.assign({}, patch, { schema: SCHEMA, updatedAt: Date.now(), updatedBy: (me && me.name) || '' });
+  return db.collection('config').doc('app').set(p, { merge:true }).then(function(){ backupConfig(p); });
+}
+var cfgBackup = null, cfgBackupLoaded = false;
+function backupConfig(extra){
+  var full = Object.assign({}, config || {}, extra || {});
+  if(!full.vehicles || !full.vehicles.length) return Promise.resolve();
+  if(String(full.adminPin || '0000') === '0000') return Promise.resolve();   // 초기값 상태는 백업하지 않는다 (좋은 백업을 덮지 않도록)
+  full.schema = SCHEMA; full.savedAt = Date.now(); full.savedBy = (me && me.name) || '';
+  return db.collection('config').doc('backup').set(full).then(function(){ cfgBackup = full; cfgBackupLoaded = true; }).catch(function(){});
+}
+function loadBackup(){
+  return db.collection('config').doc('backup').get().then(function(s){
+    cfgBackup = s.exists ? s.data() : null; cfgBackupLoaded = true;
+    if(!cfgBackup && config && String(config.adminPin || '0000') !== '0000') return backupConfig();
+  }).catch(function(){ cfgBackupLoaded = true; }).then(function(){ if(view === 'admin') softRender(); });
+}
+function restoreBackup(){
+  if(!cfgBackup) return Promise.reject(new Error('백업이 없습니다'));
+  var b = Object.assign({}, cfgBackup);
+  delete b.savedAt; delete b.savedBy;
+  b.schema = SCHEMA; b.updatedAt = Date.now(); b.updatedBy = ((me && me.name) || '') + ' (백업 복원)';
+  return db.collection('config').doc('app').set(b);                 // 전체 교체
+}
+function looksReset(){
+  return !!(cfgBackup && config && String(config.adminPin || '0000') === '0000' && String(cfgBackup.adminPin || '0000') !== '0000');
+}
 
 function saveMemos(slot, arr){
   return boardRef().set({ date: today, memos: obj(String(slot), arr) }, { merge:true });
@@ -900,7 +932,7 @@ function armHistory(){
 }
 function openModal(m){ modal = m; render(); }
 function closeModal(){ modal = null; render(); }
-function openView(v){ view = v; window.scrollTo(0, 0); render(); }
+function openView(v){ view = v; window.scrollTo(0, 0); render(); if(v === 'admin') loadBackup(); }
 function closeView(){ view = null; render(); }
 function setTab(k){
   tab = k; view = null; window.scrollTo(0, 0);
@@ -1274,7 +1306,8 @@ function viewAdmin(){
   var hol = (config.holidays || []).slice().sort().filter(function(h){ return h >= today; });
   var first = vehicleFor(0);
   var warn = '';
-  if(config.adminPin === '0000') warn += '<div class="banner red">관리자 PIN이 초기값(0000)입니다. 아래에서 변경해 주세요.</div>';
+  if(looksReset()) warn += '<div class="banner red">설정이 초기값으로 바뀐 것 같습니다. 맨 아래 <b>백업에서 복원</b>으로 되돌릴 수 있습니다.</div>';
+  else if(config.adminPin === '0000') warn += '<div class="banner red">관리자 PIN이 초기값(0000)입니다. 아래에서 변경해 주세요.</div>';
   if(tm.length !== act.length) warn += '<div class="banner red">운행 차량 ' + act.length + '대 · 출발 시간 ' + tm.length + '개 — 출발 시간을 확인해 주세요.</div>';
 
   var vrows = all.map(function(v){
@@ -1319,7 +1352,23 @@ function viewAdmin(){
     + '<button class="mrow" id="edPin" type="button">' + ic('key') + '관리자 PIN 변경<span class="mv">' + ic('chev', 'i s') + '</span></button>'
     + '<button class="mrow danger" id="resetBoard" type="button">' + ic('reset') + '오늘 탑승 명단 초기화<span class="mv">' + ic('chev', 'i s') + '</span></button>'
     + '</div>'
+    + backupCard()
     + '</div></div>';
+}
+function stamp(ts){
+  if(!ts) return '-';
+  var d = new Date(ts + IST_OFFSET * 60000);
+  return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
+}
+function backupCard(){
+  var last = config.updatedAt ? '마지막 변경 ' + stamp(config.updatedAt) + (config.updatedBy ? ' · ' + esc(config.updatedBy) : '') : '마지막 변경 기록 없음';
+  var bk = !cfgBackupLoaded ? '백업 확인 중…'
+         : cfgBackup ? '백업 ' + stamp(cfgBackup.savedAt) + ' · 차량 ' + (cfgBackup.vehicles || []).filter(function(v){ return v.active !== false; }).length + '대 운행 · 시간 ' + (cfgBackup.times || []).length + '개'
+         : '백업 없음 — PIN을 바꾸거나 설정을 저장하면 자동으로 만들어집니다';
+  return '<div class="wc"><div class="row"><b class="ct">설정 백업</b></div>'
+    + '<p class="wd s">' + last + '</p><p class="wd s">' + bk + '</p>'
+    + (cfgBackup ? '<button class="bo wide h46" id="restoreBk" type="button">' + ic('reset', 'i s') + '백업에서 복원</button>' : '')
+    + '</div>';
 }
 function calendar(){
   var y = calMonth.y, m = calMonth.m;
@@ -1570,6 +1619,12 @@ function bind(){
   if(rb) rb.onclick = function(){
     openModal({ type:'confirm', title:'오늘 탑승 명단을 모두 지울까요?', desc:'되돌릴 수 없습니다. 미이용 등록과 메모는 그대로 둡니다.', ok:'초기화', danger:true,
       run:function(){ boardRef().set({ entries:{}, date:today, memos:(board && board.memos) || {} }).then(function(){ toast('초기화되었습니다'); }); } });
+  };
+
+  var rb = byId('restoreBk');
+  if(rb) rb.onclick = function(){
+    openModal({ type:'confirm', title:'백업에서 복원', desc:'설정(차량 · 출발 시간 · 배차 · 휴무일 · PIN)을 ' + stamp(cfgBackup.savedAt) + ' 백업으로 되돌립니다.', ok:'복원',
+      run:function(){ restoreBackup().then(function(){ toast('백업으로 복원했습니다'); }).catch(function(e){ toast('복원 실패: ' + e.message); }); } });
   };
 
   bindModal();
